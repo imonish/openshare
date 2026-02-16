@@ -12,3 +12,7 @@ opencv-python
 numpy
 opencv-python
 psycopg2-binary
+djangorestframework
+Pillow
+dlib
+face-recognition

@@ -1,195 +1,158 @@
+import os
 import psycopg2
 import pickle
 
-# ---------------------------------
-# DB connection
-# ---------------------------------
+# =================================================
+# 🔌 Database Connection (Docker + Local Safe)
+# =================================================
+
 def get_connection():
     return psycopg2.connect(
-        dbname="openshare_vision",
-        user="postgres",
-        password="2006",
-        host="localhost",
-        port="5432"
+        dbname=os.getenv("POSTGRES_DB", "openshare_vision"),
+        user=os.getenv("POSTGRES_USER", "postgres"),
+        password=os.getenv("POSTGRES_PASSWORD", "2006"),
+        host=os.getenv("POSTGRES_HOST", "localhost"),  # use "db" inside Docker
+        port=os.getenv("POSTGRES_PORT", "5432"),
     )
 
-# ---------------------------------
-# Group helper
-# ---------------------------------
+
+# =================================================
+# 👥 GROUP OPERATIONS
+# =================================================
+
 def get_or_create_group(uid):
-    conn = get_connection()
-    cur = conn.cursor()
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT group_id FROM face_groups WHERE uid = %s LIMIT 1",
+                (uid,)
+            )
+            row = cur.fetchone()
 
-    cur.execute(
-        "SELECT group_id FROM face_groups WHERE uid = %s LIMIT 1",
-        (uid,)
-    )
-    row = cur.fetchone()
+            if row:
+                return row[0]
 
-    if row:
-        group_id = row[0]
-    else:
-        cur.execute(
-            "INSERT INTO face_groups (uid) VALUES (%s) RETURNING group_id",
-            (uid,)
-        )
-        group_id = cur.fetchone()[0]
-        conn.commit()
+            cur.execute(
+                "INSERT INTO face_groups (uid) VALUES (%s) RETURNING group_id",
+                (uid,)
+            )
+            group_id = cur.fetchone()[0]
+            return group_id
 
-    cur.close()
-    conn.close()
-    return group_id
 
-# ---------------------------------
-# Insert face with embedding
-# ---------------------------------
+# =================================================
+# 🧠 INSERT FACE WITH EMBEDDING
+# =================================================
+
 def insert_face(uid, image_path, group_id, distance, embedding):
-    conn = get_connection()
-    cur = conn.cursor()
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO faces (
+                    uid,
+                    image_path,
+                    group_id,
+                    distance,
+                    embedding
+                )
+                VALUES (%s, %s, %s, %s, %s)
+                """,
+                (
+                    uid,
+                    image_path,
+                    group_id,
+                    distance,
+                    pickle.dumps(embedding)  # store safely as BYTEA
+                )
+            )
 
-    cur.execute(
-        """
-        INSERT INTO faces (
-            uid,
-            image_path,
-            group_id,
-            distance,
-            simple_embedding
-        )
-        VALUES (%s, %s, %s, %s, %s)
-        """,
-        (
-            uid,
-            image_path,
-            group_id,
-            distance,
-            pickle.dumps(embedding)
-        )
-    )
 
-    conn.commit()
-    cur.close()
-    conn.close()
+# =================================================
+# 🔍 FETCH EMBEDDINGS FOR UID
+# =================================================
 
-# ---------------------------------
-# Fetch embeddings for UID
-# ---------------------------------
 def get_group_embeddings(uid):
-    conn = get_connection()
-    cur = conn.cursor()
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT group_id, embedding
+                FROM faces
+                WHERE uid = %s
+                  AND embedding IS NOT NULL
+                """,
+                (uid,)
+            )
 
-    cur.execute(
-        """
-        SELECT group_id, simple_embedding
-        FROM faces
-        WHERE uid = %s
-          AND simple_embedding IS NOT NULL
-        """,
-        (uid,)
-    )
+            return [
+                (group_id, pickle.loads(embedding))
+                for group_id, embedding in cur.fetchall()
+            ]
 
-    rows = [
-        (group_id, pickle.loads(embedding))
-        for group_id, embedding in cur.fetchall()
-    ]
-
-    cur.close()
-    conn.close()
-    return rows
 
 # =================================================
-# 🧩 DELETE OPERATIONS
+# 🗑 DELETE OPERATIONS
 # =================================================
 
-# 🧩 2.1 Delete ONE face
+# 🔹 Delete ONE face
 def delete_face(face_id):
-    conn = get_connection()
-    cur = conn.cursor()
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT image_path FROM faces WHERE face_id = %s",
+                (face_id,)
+            )
+            row = cur.fetchone()
 
-    # Get image path first
-    cur.execute(
-        "SELECT image_path FROM faces WHERE face_id = %s",
-        (face_id,)
-    )
-    row = cur.fetchone()
+            if not row:
+                return None
 
-    if not row:
-        cur.close()
-        conn.close()
-        return None
+            image_path = row[0]
 
-    image_path = row[0]
+            cur.execute(
+                "DELETE FROM faces WHERE face_id = %s",
+                (face_id,)
+            )
 
-    # Delete DB row
-    cur.execute(
-        "DELETE FROM faces WHERE face_id = %s",
-        (face_id,)
-    )
+            return image_path  # caller deletes file
 
-    conn.commit()
-    cur.close()
-    conn.close()
 
-    return image_path  # caller deletes file
-
-# 🧩 2.2 Delete ONE group
+# 🔹 Delete ONE group
 def delete_group(group_id):
-    conn = get_connection()
-    cur = conn.cursor()
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT image_path FROM faces WHERE group_id = %s",
+                (group_id,)
+            )
+            rows = cur.fetchall()
 
-    # Get all image paths
-    cur.execute(
-        "SELECT image_path FROM faces WHERE group_id = %s",
-        (group_id,)
-    )
-    rows = cur.fetchall()
+            cur.execute(
+                "DELETE FROM faces WHERE group_id = %s",
+                (group_id,)
+            )
 
-    # Delete faces
-    cur.execute(
-        "DELETE FROM faces WHERE group_id = %s",
-        (group_id,)
-    )
+            cur.execute(
+                "DELETE FROM face_groups WHERE group_id = %s",
+                (group_id,)
+            )
 
-    # Delete group
-    cur.execute(
-        "DELETE FROM face_groups WHERE group_id = %s",
-        (group_id,)
-    )
+            return [r[0] for r in rows]
 
-    conn.commit()
-    cur.close()
-    conn.close()
 
-    return [r[0] for r in rows]  # caller deletes files
-
-# 🧩 2.3 Delete ALL data of one UID
+# 🔹 Delete ALL data of one UID
 def delete_uid(uid):
-    conn = get_connection()
-    cur = conn.cursor()
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT image_path FROM faces WHERE uid = %s",
+                (uid,)
+            )
+            rows = cur.fetchall()
 
-    cur.execute(
-        "SELECT image_path FROM faces WHERE uid = %s",
-        (uid,)
-    )
-    rows = cur.fetchall()
+            cur.execute("DELETE FROM faces WHERE uid = %s", (uid,))
+            cur.execute("DELETE FROM face_groups WHERE uid = %s", (uid,))
+            cur.execute("DELETE FROM persons WHERE uid = %s", (uid,))
 
-    cur.execute(
-        "DELETE FROM faces WHERE uid = %s",
-        (uid,)
-    )
-
-    cur.execute(
-        "DELETE FROM face_groups WHERE uid = %s",
-        (uid,)
-    )
-
-    cur.execute(
-        "DELETE FROM persons WHERE uid = %s",
-        (uid,)
-    )
-
-    conn.commit()
-    cur.close()
-    conn.close()
-
-    return [r[0] for r in rows]  # caller deletes files
+            return [r[0] for r in rows]

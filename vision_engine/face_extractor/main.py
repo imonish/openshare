@@ -48,21 +48,27 @@ for job in jobs:
             # 1️⃣ Get embedding
             embedding = get_simple_embedding(str(face_file))
 
+            if embedding is None:
+                continue
+
             assigned_group = None
             min_distance = None
 
-            # 2️⃣ Compare with existing embeddings
-            if embedding is not None:
-                groups = get_group_embeddings(uid)
+            # 2️⃣ Compare with existing embeddings (SAFE VERSION)
+            groups = get_group_embeddings(uid)
 
-                for g_id, g_embedding in groups:
-                    d = face_distance(embedding, g_embedding)
+            for g_id, g_embedding in groups:
+                if g_embedding is None:
+                    continue
 
-                    if d < 0.5 and (min_distance is None or d < min_distance):
+                d = face_distance(embedding, g_embedding)
+
+                if d < 0.5:
+                    if min_distance is None or d < min_distance:
                         min_distance = d
                         assigned_group = g_id
 
-            # 3️⃣ Create new group if no match
+            # 3️⃣ Create new group if no match found
             if assigned_group is None:
                 assigned_group = get_or_create_group(uid)
 

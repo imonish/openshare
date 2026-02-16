@@ -20,7 +20,7 @@ class LocalEnvProvider(BaseSecretProvider):
     """
 
     def __init__(self):
-        base_dir = Path(__file__).resolve().parent.parent.parent.parent
+        base_dir = Path(__file__).resolve().parents[2]
         env_path = base_dir / ".env"
 
         load_dotenv(env_path)

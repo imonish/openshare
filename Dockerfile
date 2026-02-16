@@ -13,9 +13,11 @@ WORKDIR /app
 # Install system dependencies
 RUN apt-get update && apt-get install -y \
     build-essential \
+    cmake \
     libpq-dev \
+    netcat-openbsd \
+    postgresql-client \
     && apt-get clean
-
 # Copy requirements first (better caching)
 COPY requirements.txt /app/
 

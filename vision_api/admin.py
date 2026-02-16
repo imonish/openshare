@@ -1,3 +1,5 @@
 from django.contrib import admin
+from .models import PhotoGroup, Photo
 
-# Register your models here.
+admin.site.register(PhotoGroup)
+admin.site.register(Photo)
