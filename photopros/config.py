@@ -1,0 +1,4 @@
+DATASET_DIR = "dataset"
+ENCODING_FILE = "encodings.pkl"
+THUMBNAIL_SIZE = (150, 150)
+FACE_MATCH_THRESHOLD = 0.5
